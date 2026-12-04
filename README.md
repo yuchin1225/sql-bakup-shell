@@ -18,6 +18,7 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows Local MySQL�
 - 自動檢查備份檔案
 - 自動清除指定天數以前的舊備份
 - 支援註冊為 Windows 排程工作，每日自動執行備份
+- 支援從備份檔案還原（回滾）資料庫
 
 ## 1. Project Structure
 
@@ -25,7 +26,9 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows Local MySQL�
 \
 ├── shell
 |    ├── backup-mysql-ps7.ps1
-|    └── backup-mysql-ps5.ps1
+|    ├── backup-mysql-ps5.ps1
+|    ├── restore-mysql-ps7.ps1
+|    └── restore-mysql-ps5.ps1
 ├── backup
 ├── README.md
 ├── README.zh-tw.md
@@ -37,6 +40,8 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows Local MySQL�
 | backup_mysql.bat | Main launcher and configuration |
 | backup-mysql-ps7.ps1 | PowerShell 7 backup script |
 | backup-mysql-ps5.ps1 | Windows PowerShell 5.1 backup script |
+| restore-mysql-ps7.ps1 | PowerShell 7 restore script |
+| restore-mysql-ps5.ps1 | Windows PowerShell 5.1 restore script |
 | README.md | Documentation |
 | backup | Backup storage directory |
 
@@ -134,6 +139,8 @@ set "TASK_NAME=MySQLBackupManager"
 | --install | Register as daily scheduled task |
 | --uninstall | Remove scheduled task |
 | --time=HHMM | Daily backup time (used with --install) |
+| --rollback | Restore a backup SQL file to database |
+| --rollback=FILE | Restore a specific SQL file to database |
 
 ### 4.1 Interactive Mode
 
@@ -143,11 +150,31 @@ Run:
 backup_mysql.bat
 ```
 
-The following menu will appear:
+The following action menu will appear first:
 
 ```text
 ==========================================
          MySQL Backup Manager
+==========================================
+
+Please select action:
+
+  0 : Backup MySQL
+  1 : Restore backup SQL
+
+Select action [0/1]:
+```
+
+Options:
+
+- `0`: Proceed to backup
+- `1`: Restore a backup SQL file to database
+
+Then select MySQL connection mode:
+
+```text
+==========================================
+       Select MySQL Connection Mode
 ==========================================
 
 Please select backup mode:
@@ -233,7 +260,42 @@ backup_mysql.bat --mode=local --local-mysql=C:\mysql\bin
 
 `--local-mysql` must point to the directory containing `mysqldump.exe`.
 
-### 4.5 Install Scheduled Task (Command Line)
+### 4.5 Restore Backup (Interactive)
+
+```bat
+backup_mysql.bat --rollback --mode=docker
+```
+
+The program will list all available SQL files in the backup folder and let you select one to restore:
+
+```text
+==========================================
+        Available Backup Files
+==========================================
+
+    0 : db_20261204_120000_123.sql  (1024.5 KB, 2026-12-04 12:00:00)
+    1 : db_20261203_030000_456.sql  (980.2 KB, 2026-12-03 03:00:00)
+
+Select file number to restore:
+```
+
+After selecting a file, you must type `YES` to confirm the restore.
+
+### 4.6 Restore Specific Backup File
+
+```bat
+backup_mysql.bat --rollback="C:\backup\db_20261204_120000_123.sql" --mode=docker
+```
+
+For Local MySQL:
+
+```bat
+backup_mysql.bat --rollback="C:\backup\db_20261204_120000_123.sql" --mode=local
+```
+
+**Note:** The restore operation will overwrite data in the target database. A confirmation prompt (`YES`) is required before execution.
+
+### 4.7 Install Scheduled Task (Command Line)
 
 Register a daily scheduled task for Docker mode at 03:00 AM:
 
@@ -259,7 +321,7 @@ Re-running `--install` with a different `--time` will update the existing schedu
 
 **Note:** Administrator privileges are required to register the scheduled task.
 
-### 4.6 Uninstall Scheduled Task
+### 4.8 Uninstall Scheduled Task
 
 ```bat
 backup_mysql.bat --uninstall
@@ -280,10 +342,15 @@ Parse Command Line Arguments
        +-- --uninstall? --> Remove Task --> Exit
        |
        v
+Select Action (Backup / Restore)
+       |
+       v
 Select Docker / Local Mode
        |
        v
 Validate Configuration
+       |
+       +-- --rollback? --> Restore SQL --> Exit
        |
        +-- --install / Interactive Install?
        |       |

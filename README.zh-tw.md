@@ -18,6 +18,7 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows 本機 MySQL�
 - 自動檢查備份檔案
 - 自動清除指定天數以前的舊備份
 - 支援註冊為 Windows 排程工作，每日自動執行備份
+- 支援從備份檔案還原（回滾）資料庫
 
 ## 1. 專案結構
 
@@ -25,7 +26,9 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows 本機 MySQL�
 \
 ├── shell
 |    ├── backup-mysql-ps7.ps1
-|    └── backup-mysql-ps5.ps1
+|    ├── backup-mysql-ps5.ps1
+|    ├── restore-mysql-ps7.ps1
+|    └── restore-mysql-ps5.ps1
 ├── backup
 ├── README.md
 ├── README.zh-tw.md
@@ -37,6 +40,8 @@ Windows MySQL 自動備份工具，支援 Docker MySQL 與 Windows 本機 MySQL�
 | backup_mysql.bat | 主啟動檔與設定檔 |
 | backup-mysql-ps7.ps1 | PowerShell 7 備份腳本 |
 | backup-mysql-ps5.ps1 | Windows PowerShell 5.1 備份腳本 |
+| restore-mysql-ps7.ps1 | PowerShell 7 還原腳本 |
+| restore-mysql-ps5.ps1 | Windows PowerShell 5.1 還原腳本 |
 | README.md | 說明文件 |
 | backup | 備份儲存目錄 |
 
@@ -134,6 +139,8 @@ set "TASK_NAME=MySQLBackupManager"
 | --install | 註冊為每日排程工作 |
 | --uninstall | 移除排程工作 |
 | --time=HHMM | 每日備份時間（搭配 --install 使用） |
+| --rollback | 從備份檔案還原資料庫 |
+| --rollback=FILE | 指定備份檔案還原資料庫 |
 
 ### 4.1 互動模式
 
@@ -143,11 +150,31 @@ set "TASK_NAME=MySQLBackupManager"
 backup_mysql.bat
 ```
 
-畫面將顯示以下選單：
+首先會顯示動作選單：
 
 ```text
 ==========================================
          MySQL Backup Manager
+==========================================
+
+Please select action:
+
+  0 : Backup MySQL
+  1 : Restore backup SQL
+
+Select action [0/1]:
+```
+
+選項：
+
+- `0`：執行備份
+- `1`：從備份檔案還原資料庫
+
+接著選擇 MySQL 連線模式：
+
+```text
+==========================================
+       Select MySQL Connection Mode
 ==========================================
 
 Please select backup mode:
@@ -233,7 +260,42 @@ backup_mysql.bat --mode=local --local-mysql=C:\mysql\bin
 
 `--local-mysql` 必須指向包含 `mysqldump.exe` 的目錄。
 
-### 4.5 安裝排程工作（命令列）
+### 4.5 還原備份（互動式）
+
+```bat
+backup_mysql.bat --rollback --mode=docker
+```
+
+程式會列出備份目錄中所有可用的 SQL 檔案，讓您選擇要還原的檔案：
+
+```text
+==========================================
+        Available Backup Files
+==========================================
+
+    0 : db_20261204_120000_123.sql  (1024.5 KB, 2026-12-04 12:00:00)
+    1 : db_20261203_030000_456.sql  (980.2 KB, 2026-12-03 03:00:00)
+
+Select file number to restore:
+```
+
+選擇檔案後，必須輸入 `YES` 確認還原。
+
+### 4.6 還原指定備份檔案
+
+```bat
+backup_mysql.bat --rollback="C:\backup\db_20261204_120000_123.sql" --mode=docker
+```
+
+本機 MySQL 模式：
+
+```bat
+backup_mysql.bat --rollback="C:\backup\db_20261204_120000_123.sql" --mode=local
+```
+
+**注意：** 還原操作會覆寫目標資料庫中的資料。執行前需要輸入 `YES` 確認。
+
+### 4.7 安裝排程工作（命令列）
 
 註冊 Docker 模式的每日排程工作，於凌晨 3 點執行：
 
@@ -259,7 +321,7 @@ backup_mysql.bat --install --mode=local --local-mysql="C:\Program Files\MySQL\My
 
 **注意：** 註冊排程工作需要系統管理員權限。
 
-### 4.6 移除排程工作
+### 4.8 移除排程工作
 
 ```bat
 backup_mysql.bat --uninstall
@@ -280,10 +342,15 @@ backup_mysql.bat
        +-- --uninstall? --> 移除排程工作 --> 結束
        |
        v
+選擇動作（備份 / 還原）
+       |
+       v
 選擇 Docker / 本機模式
        |
        v
 驗證設定
+       |
+       +-- --rollback? --> 還原 SQL --> 結束
        |
        +-- --install / 互動式安裝?
        |       |
