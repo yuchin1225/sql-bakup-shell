@@ -37,6 +37,8 @@ set "MYSQL_MODE="
 set "SCHEDULE_TIME="
 set "DO_INSTALL="
 set "DO_UNINSTALL="
+set "DO_ROLLBACK="
+set "RESTORE_FILE="
 set "HAS_ARGS="
 if not "%~1"=="" set "HAS_ARGS=1"
 
@@ -69,6 +71,10 @@ if /i "%ARG:~0,14%"=="--local-mysql=" goto PARSE_LOCAL_EQ
 REM Handle --time
 if /i "%ARG%"=="--time" goto PARSE_TIME
 if /i "%ARG:~0,7%"=="--time=" goto PARSE_TIME_EQ
+
+REM Handle --rollback
+if /i "%ARG%"=="--rollback" goto PARSE_ROLLBACK
+if /i "%ARG:~0,11%"=="--rollback=" goto PARSE_ROLLBACK_EQ
 
 shift
 goto PARSE_ARGS
@@ -103,6 +109,19 @@ goto PARSE_ARGS
 
 :PARSE_TIME_EQ
 set "SCHEDULE_TIME=%ARG:~7%"
+shift
+goto PARSE_ARGS
+
+:PARSE_ROLLBACK
+set "DO_ROLLBACK=1"
+shift
+set "RESTORE_FILE=%~1"
+shift
+goto PARSE_ARGS
+
+:PARSE_ROLLBACK_EQ
+set "DO_ROLLBACK=1"
+set "RESTORE_FILE=%ARG:~11%"
 shift
 goto PARSE_ARGS
 
@@ -145,6 +164,45 @@ exit /b 0
 :SKIP_UNINSTALL
 
 REM ==========================================
+REM Interactive Action Selection
+REM ==========================================
+
+if defined DO_ROLLBACK goto SKIP_ACTION_SELECT
+
+if defined HAS_ARGS goto SKIP_ACTION_SELECT
+
+echo.
+echo ==========================================
+echo          MySQL Backup Manager
+echo ==========================================
+echo.
+echo Please select action:
+echo.
+echo   0 : Backup MySQL
+echo   1 : Restore backup SQL
+echo.
+
+choice /c 01 /n /m "Select action [0/1]: "
+
+if errorlevel 2 goto ASK_RESTORE_FILE
+
+goto SKIP_ACTION_SELECT
+
+:ASK_RESTORE_FILE
+
+set "DO_ROLLBACK=1"
+
+echo.
+echo Enter SQL file path to restore:
+echo   Full path : C:\backup\db_20261204_120000.sql
+echo   Filename  : db_20261204_120000.sql ^(uses backup folder^)
+echo.
+
+set /p "RESTORE_FILE=SQL file: "
+
+:SKIP_ACTION_SELECT
+
+REM ==========================================
 REM Interactive Mode Selection
 REM ==========================================
 
@@ -152,7 +210,7 @@ if defined MYSQL_MODE goto SKIP_MODE_SELECT
 
 echo.
 echo ==========================================
-echo          MySQL Backup Manager
+echo       Select MySQL Connection Mode
 echo ==========================================
 echo.
 echo Please select backup mode:
@@ -223,7 +281,18 @@ REM ==========================================
 REM Interactive Scheduled Task Setup
 REM ==========================================
 
+if defined DO_ROLLBACK goto SKIP_SCHEDULE_ASK
+
 if defined HAS_ARGS goto SKIP_SCHEDULE_ASK
+
+REM Check if scheduled task already exists
+schtasks /query /tn "%TASK_NAME%" >nul 2>&1
+
+if %ERRORLEVEL% EQU 0 (
+    echo.
+    echo [INFO] Scheduled task "%TASK_NAME%" already registered. Skipping setup.
+    goto SKIP_SCHEDULE_ASK
+)
 
 echo.
 echo ==========================================
@@ -307,6 +376,107 @@ if not defined HAS_ARGS pause
 exit /b 0
 
 :SKIP_INSTALL
+
+REM ==========================================
+REM Rollback / Restore
+REM ==========================================
+
+if not defined DO_ROLLBACK goto SKIP_ROLLBACK
+
+REM Validate restore file is provided
+if not defined RESTORE_FILE goto ROLLBACK_NO_FILE
+if "%RESTORE_FILE%"=="" goto ROLLBACK_NO_FILE
+
+REM Resolve filename-only to BACKUP_FOLDER path
+echo "%RESTORE_FILE%" | findstr /i "[\\/:]" >nul 2>&1
+if %ERRORLEVEL% EQU 0 goto ROLLBACK_CHECK_EXISTS
+set "RESTORE_FILE=%BACKUP_FOLDER%\%RESTORE_FILE%"
+
+:ROLLBACK_CHECK_EXISTS
+
+if not exist "%RESTORE_FILE%" goto ROLLBACK_FILE_NOT_FOUND
+goto ROLLBACK_EXEC
+
+:ROLLBACK_NO_FILE
+
+echo.
+echo [ERROR] No SQL file specified.
+echo.
+if not defined HAS_ARGS pause
+exit /b 1
+
+:ROLLBACK_FILE_NOT_FOUND
+
+echo.
+echo [ERROR] SQL file not found: %RESTORE_FILE%
+echo.
+if not defined HAS_ARGS pause
+exit /b 1
+
+:ROLLBACK_EXEC
+
+echo.
+echo ==========================================
+echo          MySQL Restore
+echo ==========================================
+echo.
+echo Mode        : %MYSQL_MODE%
+echo Database    : %MYSQL_DATABASE%
+echo Host        : %MYSQL_HOST%
+echo Port        : %MYSQL_PORT%
+echo Backup Path : %BACKUP_FOLDER%
+echo Restore File: %RESTORE_FILE%
+
+if /i "%MYSQL_MODE%"=="LOCAL" (
+    echo MySQL BIN   : %MYSQL_BIN_PATH%
+)
+
+echo.
+echo ==========================================
+echo.
+
+REM Detect PowerShell Version for Restore
+
+where.exe pwsh.exe >nul 2>&1
+
+if %ERRORLEVEL% EQU 0 (
+
+    echo [INFO] PowerShell 7 detected.
+    echo [INFO] Running PS7 restore script...
+    echo.
+
+    pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%restore-mysql-ps7.ps1"
+
+) else (
+
+    echo [INFO] PowerShell 7 not found.
+    echo [INFO] Using Windows PowerShell 5.1...
+    echo.
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%restore-mysql-ps5.ps1"
+
+)
+
+set "RESTORE_RESULT=%ERRORLEVEL%"
+
+echo.
+echo ==========================================
+
+if "%RESTORE_RESULT%"=="0" (
+    echo [SUCCESS] MySQL restore completed!
+) else (
+    echo [ERROR] MySQL restore failed!
+    echo Exit Code: %RESTORE_RESULT%
+)
+
+echo ==========================================
+echo.
+
+if not defined HAS_ARGS pause
+
+exit /b %RESTORE_RESULT%
+
+:SKIP_ROLLBACK
 
 REM ==========================================
 REM Create Backup Folder
